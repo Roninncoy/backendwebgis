@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SIKMA — Geo-Dashboard</title>
+  <!-- Bootstrap 5 -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    :root { --purple-dark:#14123A; --purple-mid:#4D278E; --purple-light:#7863A8; --peach:#F4A261; }
+    body { margin:0; font-family:'Segoe UI',sans-serif; background:#f5f5f5; }
+    .navbar { background:linear-gradient(90deg,var(--purple-dark),var(--purple-mid)); }
+    .navbar-brand,.nav-link { color:#fff !important; }
+    .nav-link:hover { color:var(--peach) !important; }
+    .dashboard-wrapper { display:flex; height:calc(100vh - 56px); overflow:hidden; }
+    .left-panel { width:340px; min-width:280px; background:#fff; padding:16px; overflow-y:auto; box-shadow:2px 0 8px rgba(0,0,0,.12); z-index:10; }
+    .stat-card { border-radius:10px; padding:12px 16px; margin-bottom:10px; color:#fff; display:flex; justify-content:space-between; align-items:center; }
+    .stat-card.org     { background:linear-gradient(135deg,var(--purple-mid),var(--purple-light)); }
+    .stat-card.peny    { background:linear-gradient(135deg,#2A9D8F,#57CC99); }
+    .stat-card.peng    { background:linear-gradient(135deg,#E9C46A,#F4A261); }
+    .stat-card.peserta { background:linear-gradient(135deg,#E76F51,#E63946); }
+    .stat-card .number { font-size:2rem; font-weight:700; }
+    .stat-card .label  { font-size:.85rem; opacity:.9; }
+    .layer-toggle { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid #eee; cursor:pointer; }
+    .legend-dot   { display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:6px; }
+    #map { flex:1; z-index:1; }
+    .map-legend   { background:rgba(255,255,255,.92); border-radius:8px; padding:10px 14px; font-size:.82rem; }
+    .chart-section { margin-top:18px; }
+    .chart-section canvas { max-height:180px; }
+  </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-bold" href="#">🗺️ SIKMA WebGIS</a>
+    <div class="collapse navbar-collapse">
+      <ul class="navbar-nav ms-auto">
+        <li class="nav-item"><a class="nav-link" href="/">Dashboard</a></li>
+        <li class="nav-item"><a class="nav-link" href="/rute/">Analisis Rute</a></li>
+        <li class="nav-item"><a class="nav-link" href="/kepercayaan/">Data Kepercayaan</a></li>
+        <li class="nav-item"><a class="nav-link" href="/organisasi/">Organisasi</a></li>
+        <li class="nav-item"><a class="nav-link" href="/penyuluh/">Penyuluh</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+<div class="dashboard-wrapper">
+  <!-- PANEL KIRI -->
+  <div class="left-panel">
+    <h6 class="text-uppercase fw-bold mb-3" style="color:var(--purple-mid);letter-spacing:1px;">📊 Statistik Nasional</h6>
+    <div class="stat-card org">
+      <div><div class="label">Organisasi</div><div class="number" id="st-org">{{ stats.total_organisasi }}</div></div>
+      <span style="font-size:2rem;">🏛️</span>
+    </div>
+    <div class="stat-card peny">
+      <div><div class="label">Penyuluh</div><div class="number" id="st-peny">{{ stats.total_penyuluh }}</div></div>
+      <span style="font-size:2rem;">👨‍🏫</span>
+    </div>
+    <div class="stat-card peng">
+      <div><div class="label">Penghayat</div><div class="number" id="st-peng">{{ stats.total_penghayat }}</div></div>
+      <span style="font-size:2rem;">🙏</span>
+    </div>
+    <div class="stat-card peserta">
+      <div><div class="label">Peserta Didik</div><div class="number" id="st-peserta">{{ stats.total_peserta_didik }}</div></div>
+      <span style="font-size:2rem;">🎓</span>
+    </div>
+
+    <h6 class="text-uppercase fw-bold mt-4 mb-2" style="color:var(--purple-mid);letter-spacing:1px;">🗂️ Kontrol Layer</h6>
+    <div class="layer-toggle"><input type="checkbox" id="lyr-organisasi" checked><span class="legend-dot" style="background:#4D278E;"></span><label for="lyr-organisasi">Organisasi (Poligon)</label></div>
+    <div class="layer-toggle"><input type="checkbox" id="lyr-penyuluh" checked><span class="legend-dot" style="background:#2A9D8F;"></span><label for="lyr-penyuluh">Penyuluh (Poligon)</label></div>
+    <div class="layer-toggle"><input type="checkbox" id="lyr-sekolah"><span class="legend-dot" style="background:#E9C46A;"></span><label for="lyr-sekolah">Sekolah (Titik)</label></div>
+    <div class="layer-toggle"><input type="checkbox" id="lyr-sasana"><span class="legend-dot" style="background:#E76F51;"></span><label for="lyr-sasana">Sasana Sarasehan</label></div>
+
+    <div class="chart-section">
+      <h6 class="fw-bold mb-2" style="color:var(--purple-mid);">Peserta per Tingkat</h6>
+      <canvas id="chartPeserta"></canvas>
+    </div>
+    <div class="chart-section">
+      <h6 class="fw-bold mb-2" style="color:var(--purple-mid);">Organisasi per Provinsi</h6>
+      <canvas id="chartOrg"></canvas>
+    </div>
+
+    <div class="mt-4">
+      <h6 class="fw-bold" style="color:var(--purple-mid);">⬇️ Unduh Data</h6>
+      <a href="/export/organisasi/" class="btn btn-sm btn-outline-secondary w-100 mb-1">Excel Organisasi</a>
+      <a href="/export/penyuluh/"   class="btn btn-sm btn-outline-secondary w-100 mb-1">Excel Penyuluh</a>
+      <a href="/export/penghayat/"  class="btn btn-sm btn-outline-secondary w-100 mb-1">Excel Penghayat</a>
+      <a href="/export/sekolah/"    class="btn btn-sm btn-outline-secondary w-100">Excel Sekolah</a>
+    </div>
+  </div>
+
+  <!-- PANEL KANAN: PETA -->
+  <div id="map"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+/* ─── DATA DARI DJANGO (diinjeksikan server) ─────────── */
+const GEOSERVER_WMS = "{{ geoserver_wms }}";
+const distribusiPeserta   = {{ distribusi_peserta|safe }};
+const distribusiOrganisasi = {{ distribusi_organisasi|safe }};
+
+/* ─── INISIALISASI PETA LEAFLET ──────────────────────── */
+const map = L.map('map').setView([-2.5, 118.0], 5);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors', maxZoom: 19
+}).addTo(map);
+
+/* ─── WMS LAYERS DARI GEOSERVER ─────────────────────── */
+function makeWMS(layerName) {
+  return L.tileLayer.wms(GEOSERVER_WMS, {
+    layers: `sikma:${layerName}`, format: 'image/png',
+    transparent: true, version: '1.1.1'
+  });
+}
+const wmsLayers = {
+  'lyr-organisasi': makeWMS('organisasi'),
+  'lyr-penyuluh':   makeWMS('penyuluh'),
+  'lyr-sekolah':    makeWMS('sekolah'),
+  'lyr-sasana':     makeWMS('sasana_sarasehan'),
+};
+wmsLayers['lyr-organisasi'].addTo(map);
+wmsLayers['lyr-penyuluh'].addTo(map);
+
+/* ─── GEOJSON LAYERS (fallback Django endpoint) ───────── */
+async function loadGeoJSON(url, color) {
+  try {
+    const r    = await fetch(url);
+    const data = await r.json();
+    return L.geoJSON(data, {
+      style: { color, weight:2, fillOpacity:.3 },
+      onEachFeature: (f, layer) => {
+        const p = f.properties;
+        layer.bindPopup(`<b>${p.nama||'N/A'}</b><br/>${p.provinsi||''}`);
+      }
+    });
+  } catch { return null; }
+}
+
+/* ─── TOGGLE CHECKBOXES ────────────────────────────────── */
+document.querySelectorAll('.layer-toggle input').forEach(cb => {
+  cb.addEventListener('change', function() {
+    const lyr = wmsLayers[this.id];
+    if (!lyr) return;
+    this.checked ? lyr.addTo(map) : map.removeLayer(lyr);
+  });
+});
+
+/* ─── LEGENDA ────────────────────────────────────────── */
+const legend = L.control({ position:'bottomright' });
+legend.onAdd = () => {
+  const d = L.DomUtil.create('div','map-legend');
+  d.innerHTML = `
+    <strong>🗺️ Legenda</strong><br>
+    <span style="background:#4D278E;" class="legend-dot"></span>Organisasi<br>
+    <span style="background:#2A9D8F;" class="legend-dot"></span>Penyuluh<br>
+    <span style="background:#E9C46A;" class="legend-dot"></span>Sekolah<br>
+    <span style="background:#E76F51;" class="legend-dot"></span>Sasana
+  `;
+  return d;
+};
+legend.addTo(map);
+
+/* ─── CHART.JS ──────────────────────────────────────── */
+async function loadCharts() {
+  let pesertaRaw   = distribusiPeserta;
+  let organisasiRaw = distribusiOrganisasi;
+  try {
+    const res  = await fetch('/api/statistik/');
+    const data = await res.json();
+    pesertaRaw    = data.peserta_per_tingkat || pesertaRaw;
+    organisasiRaw = data.organisasi_per_provinsi || organisasiRaw;
+    // Update stat cards
+    document.getElementById('st-org').textContent     = data.organisasi?.total || '';
+    document.getElementById('st-peny').textContent    = data.penyuluh?.total   || '';
+    document.getElementById('st-peng').textContent    = data.penghayat?.total  || '';
+    document.getElementById('st-peserta').textContent = data.peserta_didik?.total || '';
+  } catch(e) { console.warn('API statistik tidak tersedia, pakai data template'); }
+
+  new Chart(document.getElementById('chartPeserta'), {
+    type: 'bar',
+    data: {
+      labels: pesertaRaw.map(d => d.tingkat_kelas || 'N/A'),
+      datasets: [{ label:'Peserta', data: pesertaRaw.map(d => d.jumlah),
+                   backgroundColor:'#7863A8', borderRadius:6 }]
+    },
+    options: { responsive:true, plugins:{ legend:{ display:false } } }
+  });
+
+  new Chart(document.getElementById('chartOrg'), {
+    type: 'doughnut',
+    data: {
+      labels: organisasiRaw.map(d => d.provinsi),
+      datasets: [{ data: organisasiRaw.map(d => d.jumlah),
+                   backgroundColor:['#4D278E','#2A9D8F','#E9C46A','#E76F51','#E63946'] }]
+    },
+    options: { responsive:true, plugins:{ legend:{ position:'bottom', labels:{ boxWidth:12, font:{ size:10 } } } } }
+  });
+}
+loadCharts();
+</script>
+</body>
+</html>
